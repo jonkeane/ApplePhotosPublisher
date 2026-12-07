@@ -36,6 +36,16 @@ When republishing, album memberships and favorite status in Apple Photos are pre
 
 Removing a photo from the publish collection deletes it from Apple Photos.
 
+### Use Published Collections as Albums
+
+In the Apple Photos publish service's **Edit Settings** dialog, enable **Use published collection names as Apple Photos albums** and save. The option is off by default and applies to user-created collections in that publish service. The default **Apple Photos** collection always publishes directly to the Photos library/feed without adding an album, even if you rename it. Republishing from the default collection still preserves existing album memberships.
+
+Publishing photos from another collection creates a regular album in Apple Photos and adds those photos to it. An existing regular album with that exact name is reused, including albums inside Photos folders. If multiple regular albums have the same name, publishing reports an error so you can rename the duplicates. Smart Albums and Shared Albums are not used as targets.
+
+Albums are created when photos are published. For photos already marked as published, select them in Lightroom, choose **Mark to Republish**, then **Publish** to add them to the album. Republishing still preserves their other album memberships and favorite status.
+
+Matching uses the collection's current name on each publish. Renaming a collection uses the new album name on the next publish; existing Photos albums and memberships are retained. Disabling the option also retains existing albums. Removing photos still deletes them from the Photos library, as described above.
+
 ### Photos Library Access
 
 The first time you publish, macOS asks whether **Apple Photos Publisher for Lightroom Classic** may access your Photos library. Choose **Full Access**. The plugin's bundled helper app owns this permission. It requires access to previously published photos and their albums so it can replace photos and preserve album memberships.

@@ -135,10 +135,27 @@ final class PhotoKitAccessor: PhotoLibrary, @unchecked Sendable {
     /// Import a photo from a file URL
     /// - Parameter url: The file URL of the photo to import
     /// - Returns: The local identifier of the imported asset
-    func importPhoto(from url: URL) async throws -> String {
+    func importPhoto(from url: URL, toAlbum albumIdentifier: String?) async throws -> String {
+        let album: PHAssetCollection?
+        if let albumIdentifier {
+            guard let target = await fetchAlbum(withIdentifier: albumIdentifier) else {
+                throw PhotoKitError.albumNotFound(identifier: albumIdentifier)
+            }
+            album = target
+        } else {
+            album = nil
+        }
         var localIdentifier: String?
 
         try await PHPhotoLibrary.shared().performChanges {
+            // Resolve the album change request before creating an asset. If the
+            // album is no longer editable, leave the library untouched.
+            var albumRequest: PHAssetCollectionChangeRequest?
+            if let album {
+                guard let request = PHAssetCollectionChangeRequest(for: album) else { return }
+                albumRequest = request
+            }
+
             let options = PHAssetResourceCreationOptions()
             options.shouldMoveFile = false
 
@@ -146,12 +163,15 @@ final class PhotoKitAccessor: PhotoLibrary, @unchecked Sendable {
             request.addResource(with: .photo, fileURL: url, options: options)
 
             localIdentifier = request.placeholderForCreatedAsset?.localIdentifier
+            if let albumRequest, let placeholder = request.placeholderForCreatedAsset {
+                albumRequest.addAssets(NSArray(object: placeholder))
+            }
         }
 
         guard let identifier = localIdentifier else {
             throw PhotoKitError.importFailed(
                 path: url,
-                reason: "Asset placeholder not created"
+                reason: "Asset placeholder not created, or the target album is no longer editable"
             )
         }
 
@@ -199,6 +219,40 @@ final class PhotoKitAccessor: PhotoLibrary, @unchecked Sendable {
     }
 
     // MARK: - Album Operations
+
+    /// Match regular albums only; smart and shared albums are not publish targets.
+    func findOrCreateAlbum(named title: String) async throws -> String {
+        guard !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw PhotoKitError.albumSetupFailed(title: title, reason: "The album name is empty")
+        }
+
+        let options = PHFetchOptions()
+        options.predicate = NSPredicate(format: "title == %@", title)
+        let albums = PHAssetCollection.fetchAssetCollections(with: .album, subtype: .albumRegular, options: options)
+        guard albums.count <= 1 else {
+            throw PhotoKitError.albumSetupFailed(
+                title: title,
+                reason: "Multiple albums have this name. Rename duplicate albums in Photos, then retry publishing."
+            )
+        }
+        if let album = albums.firstObject {
+            return album.localIdentifier
+        }
+
+        var identifier: String?
+        do {
+            try await PHPhotoLibrary.shared().performChanges {
+                let request = PHAssetCollectionChangeRequest.creationRequestForAssetCollection(withTitle: title)
+                identifier = request.placeholderForCreatedAssetCollection.localIdentifier
+            }
+        } catch {
+            throw PhotoKitError.albumSetupFailed(title: title, reason: error.localizedDescription)
+        }
+        guard let identifier else {
+            throw PhotoKitError.albumSetupFailed(title: title, reason: "Album placeholder not created")
+        }
+        return identifier
+    }
 
     /// Fetch the User Library smart album identifier
     func userLibraryAlbumIdentifier() async -> String? {

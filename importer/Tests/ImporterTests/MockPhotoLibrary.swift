@@ -27,6 +27,9 @@ final class MockPhotoLibrary: PhotoLibrary, @unchecked Sendable {
     /// Error to throw from ``importPhoto(from:)``, or `nil` to succeed.
     var importPhotoError: Error?
 
+    var findOrCreateAlbumReturn = "collection-album/L0/040"
+    var findOrCreateAlbumError: Error?
+
     /// Error to throw from ``deleteAssets(identifiers:)``, or `nil` to succeed.
     var deleteAssetsError: Error?
 
@@ -52,6 +55,8 @@ final class MockPhotoLibrary: PhotoLibrary, @unchecked Sendable {
 
     /// File URLs passed to ``importPhoto(from:)``.
     var importPhotoCalls: [URL] = []
+    var importAlbumIdentifiers: [String?] = []
+    var findOrCreateAlbumCalls: [String] = []
 
     /// Identifier arrays passed to ``deleteAssets(identifiers:)``.
     var deleteAssetsCalls: [[String]] = []
@@ -81,10 +86,17 @@ final class MockPhotoLibrary: PhotoLibrary, @unchecked Sendable {
         if let error = setFavoriteError { throw error }
     }
 
-    func importPhoto(from url: URL) async throws -> String {
+    func importPhoto(from url: URL, toAlbum albumIdentifier: String?) async throws -> String {
         importPhotoCalls.append(url)
+        importAlbumIdentifiers.append(albumIdentifier)
         if let error = importPhotoError { throw error }
         return importPhotoReturn
+    }
+
+    func findOrCreateAlbum(named title: String) async throws -> String {
+        findOrCreateAlbumCalls.append(title)
+        if let error = findOrCreateAlbumError { throw error }
+        return findOrCreateAlbumReturn
     }
 
     func deleteAssets(identifiers: [String]) async throws {

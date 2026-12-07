@@ -207,8 +207,9 @@ end
 --- can't update per-photo) in exchange for reliable imports.
 ---
 --- @param photos table Array of {path, previousIdentifier} tables
+--- @param albumName string|nil Optional album to create or reuse for this batch
 --- @return table Result table with status, results keyed by path, or errorCode/errorMessage
-function M.importPhotos(photos)
+function M.importPhotos(photos, albumName)
     if #photos == 0 then
         return {
             status = STATUS_SUCCESS,
@@ -228,9 +229,13 @@ function M.importPhotos(photos)
     logger:info('Manifest contains ' .. #photos .. ' photos')
 
     local appPath = getAppPath()
+    local arguments = { 'import', '--manifest', manifestPath }
+    if albumName then
+        table.insert(arguments, '--album-name=' .. albumName)
+    end
     logger:info('Launching batch import via Launch Services: ' .. appPath)
     local launchStatus, output, diagnostics, termination = Shell.executeAppWithOutput(
-        appPath, { 'import', '--manifest', manifestPath })
+        appPath, arguments)
     LrFileUtils.delete(manifestPath)
     if diagnostics and diagnostics ~= '' then
         logger:info('Batch import diagnostics:\n' .. diagnostics)

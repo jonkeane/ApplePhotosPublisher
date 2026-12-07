@@ -99,6 +99,22 @@ Test the Lua launch/capture behavior with `lua tests/launch-tests.lua`. These te
 
 Run `python3 tests/monitor-tests.py <path-to-lrphotoslauncher>` to test real Launch Services launches, exit codes, fatal signals, crashes after XML, startup failures, and repeated fast commands. The test builds a disposable app with the production handshake code and never accesses Photos. `swift test` also checks wait-status decoding and failure when the launcher never acknowledges.
 
+### Collection Albums
+
+The publish service persists `useCollectionAlbum` (default `false`). When enabled, it passes `LrPublishedCollection:getName()` to the helper as `import --manifest <path> --album-name=<name>` for user-created collections. The default collection is identified by `exportContext.publishedCollectionInfo.isDefaultCollection` and always omits the album argument, including after a rename; existing album memberships are still preserved on republish. The manifest format is unchanged. The helper resolves or creates one regular album by exact title per batch. Album membership and asset creation share a PhotoKit transaction; a target album failure cannot be treated as a successful publish or trigger removal of the previous version.
+
+Run `lua tests/collection-album-tests.lua` for the option, default-collection exception, collection-name forwarding, helper arguments, and replacement cleanup tests. Swift tests cover album setup failures, target membership, URLs, and preservation of other albums and favorites. These automated tests use mocks and do not access the Photos library.
+
+For a manual integration check after building the helper and loading the plugin in Lightroom:
+
+1. Leave the option off and publish a photo; verify the original library-only behavior.
+2. Enable it in the publish service's settings. Publish two photos from a uniquely named collection such as **Pens Album Test**. Verify a single matching album appears in Photos with both photos.
+3. Publish another photo to the same collection; verify the album is reused. Also check a collection name containing accents, quotes, and an ampersand.
+4. Add a published photo to another Photos album and mark it as a favorite. Edit and republish it from Lightroom. Verify its replacement is in both albums and remains a favorite.
+5. Mark already-published photos to republish, then publish; verify they join the collection album. Rename the collection and republish one photo; verify the new name is used and the old album is retained.
+6. Create two regular Photos albums with the collection name. Verify publishing reports the ambiguity and keeps the previous published asset.
+7. With the option enabled, publish a new photo from the default **Apple Photos** collection; verify it appears in the library without creating or joining an **Apple Photos** album. Rename the default collection and publish another new photo; verify it still does not create or join a collection album. Existing album memberships should remain intact on republish.
+
 ## Releasing
 
 ### Credential Setup

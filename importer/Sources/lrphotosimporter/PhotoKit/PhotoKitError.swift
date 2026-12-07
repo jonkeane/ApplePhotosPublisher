@@ -20,6 +20,9 @@ enum PhotoKitError: Error, LocalizedError, Sendable {
     /// Album not found in library
     case albumNotFound(identifier: String)
 
+    /// Target album could not be resolved or created
+    case albumSetupFailed(title: String, reason: String)
+
     /// Import failed
     case importFailed(path: URL, reason: String)
 
@@ -51,6 +54,8 @@ enum PhotoKitError: Error, LocalizedError, Sendable {
             return "Asset not found: \(id)"
         case .albumNotFound(let id):
             return "Album not found: \(id)"
+        case .albumSetupFailed(let title, let reason):
+            return "Could not prepare album \"\(title)\": \(reason)"
         case .importFailed(let path, let reason):
             return "Failed to import \(path.lastPathComponent): \(reason)"
         case .deleteFailed(let ids, let reason):
@@ -75,6 +80,8 @@ enum PhotoKitError: Error, LocalizedError, Sendable {
             return "ASSET_NOT_FOUND"
         case .albumNotFound:
             return "ALBUM_NOT_FOUND"
+        case .albumSetupFailed:
+            return "ALBUM_SETUP_FAILED"
         case .importFailed:
             return "IMPORT_FAILED"
         case .deleteFailed:

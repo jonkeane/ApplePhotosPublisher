@@ -31,6 +31,9 @@ struct ImportCommand: AsyncParsableCommand {
     @Option(name: .customLong("manifest"), help: "Path to XML manifest file for batch import")
     var manifestPath: String
 
+    @Option(name: .long, help: "Create or reuse a regular Photos album with this exact name")
+    var albumName: String?
+
     /// Entry point that reads the manifest and runs the batch import.
     mutating func run() async {
         await runBatchImport(manifestPath: manifestPath)
@@ -93,14 +96,15 @@ struct ImportCommand: AsyncParsableCommand {
             return
         }
 
-        print(await executeBatchImport(photoKit: PhotoKitAccessor(), photos: photos))
+        print(await executeBatchImport(photoKit: PhotoKitAccessor(), photos: photos, albumName: albumName))
     }
 
     /// Execute a batch import with the given photos and photo library.
     /// Returns the XML result string.
     func executeBatchImport(
         photoKit: any PhotoLibrary,
-        photos: [ManifestPhoto]
+        photos: [ManifestPhoto],
+        albumName: String? = nil
     ) async -> String {
         if photos.isEmpty {
             return XMLOutput.batchImportResult(results: [], albumUuid: nil)
@@ -116,16 +120,32 @@ struct ImportCommand: AsyncParsableCommand {
             return XMLOutput.batchImportError(code: "AUTH_ERROR", message: error.localizedDescription)
         }
 
+        // Resolve the destination once, before importing or replacing any photos.
+        let albumIdentifier: String?
+        do {
+            if let albumName {
+                albumIdentifier = try await photoKit.findOrCreateAlbum(named: albumName)
+            } else {
+                albumIdentifier = nil
+            }
+        } catch let error as PhotoKitError {
+            return XMLOutput.batchImportError(code: error.code, message: error.localizedDescription)
+        } catch {
+            return XMLOutput.batchImportError(code: "ALBUM_SETUP_FAILED", message: error.localizedDescription)
+        }
+
         // Process each photo
         var results: [SingleImportResult] = []
         for photo in photos {
             let result = await importSinglePhoto(
-                photoKit: photoKit, path: photo.path, previousIdentifier: photo.previousIdentifier
+                photoKit: photoKit, path: photo.path, previousIdentifier: photo.previousIdentifier,
+                albumIdentifier: albumIdentifier
             )
             results.append(result)
         }
 
-        let albumUuid = await photoKit.userLibraryAlbumIdentifier()?.uuidPrefix
+        let linkAlbumIdentifier = await photoKit.userLibraryAlbumIdentifier()
+        let albumUuid = (albumIdentifier ?? linkAlbumIdentifier)?.uuidPrefix
         return XMLOutput.batchImportResult(results: results, albumUuid: albumUuid)
     }
 
@@ -140,9 +160,10 @@ struct ImportCommand: AsyncParsableCommand {
     ///   - photoKit: The photo library to import into.
     ///   - path: File system path to the photo file.
     ///   - previousIdentifier: Optional local identifier of a previously published version.
+    ///   - albumIdentifier: Optional target album for the newly imported asset.
     /// - Returns: A ``SingleImportResult`` describing the outcome.
     func importSinglePhoto(
-        photoKit: any PhotoLibrary, path: String, previousIdentifier: String?
+        photoKit: any PhotoLibrary, path: String, previousIdentifier: String?, albumIdentifier: String? = nil
     ) async -> SingleImportResult {
         let fileURL = URL(fileURLWithPath: path)
 
@@ -162,7 +183,7 @@ struct ImportCommand: AsyncParsableCommand {
         // Import the photo
         let newIdentifier: String
         do {
-            newIdentifier = try await photoKit.importPhoto(from: fileURL)
+            newIdentifier = try await photoKit.importPhoto(from: fileURL, toAlbum: albumIdentifier)
         } catch let error as PhotoKitError {
             return .error(path: path, code: error.code, message: error.errorDescription ?? "Import failed")
         } catch {
@@ -184,6 +205,11 @@ struct ImportCommand: AsyncParsableCommand {
         // Restore album memberships
         var restoredAlbums: [AlbumMembership] = []
         for album in albumsToRestore {
+            // The target album was already included in the import transaction.
+            if album.uuid == albumIdentifier {
+                restoredAlbums.append(album)
+                continue
+            }
             do {
                 try await photoKit.addAsset(identifier: newIdentifier, toAlbum: album.uuid)
                 restoredAlbums.append(album)

@@ -24,6 +24,7 @@ execute = function(command)
     assert(command:find(Shell.escape("/tmp/Publisher's helper.app/Contents/MacOS/lrphotoslauncher"), 1, true) == 1)
     assert(command:find(Shell.escape("/tmp/Publisher's helper.app"), 1, true))
     assert(command:find(Shell.escape("/tmp/a 'quote' $(touch never-run).xml"), 1, true))
+    assert(command:find(Shell.escape("--album-name=-Été & 'Pens' $(touch never-run)"), 1, true))
     local stdout = assert(command:match("%-%-stdout '([^']+)'"))
     local stderr = assert(command:match("%-%-stderr '([^']+)'"))
     local launcher = assert(command:match(" > '([^']+)' 2>&1$"))
@@ -36,7 +37,10 @@ execute = function(command)
     return 0
 end
 local status, output, diagnostics, termination = Shell.executeAppWithOutput(
-    "/tmp/Publisher's helper.app", { 'import', '--manifest', "/tmp/a 'quote' $(touch never-run).xml" })
+    "/tmp/Publisher's helper.app", {
+        'import', '--manifest', "/tmp/a 'quote' $(touch never-run).xml",
+        "--album-name=-Été & 'Pens' $(touch never-run)",
+    })
 assert(status == 0 and output == '<result/>')
 assert(diagnostics == 'launcher message\nhelper warning')
 assert(termination.state == 'exited' and termination.exitCode == 0)

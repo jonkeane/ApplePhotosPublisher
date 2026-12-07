@@ -8,6 +8,7 @@
 local LrApplication = import 'LrApplication'
 local LrDialogs = import 'LrDialogs'
 local LrErrors = import 'LrErrors'
+local LrView = import 'LrView'
 
 local pluginLoad = require 'PluginModuleLoader'
 local Importer = pluginLoad 'lib/Importer'
@@ -49,6 +50,11 @@ provider.allowFileFormats = { 'JPEG' }
 --- Allow any color space (nil removes the restriction).
 provider.allowColorSpaces = nil
 
+--- Persist the optional collection-to-album behavior with each publish service.
+provider.exportPresetFields = {
+    { key = 'useCollectionAlbum', default = false },
+}
+
 --- Called when the publish/export dialog opens.
 --- Sets default export properties for Apple Photos output.
 --- @param propertyTable table Lightroom export property table
@@ -64,7 +70,7 @@ function provider.startDialog(propertyTable)
 end
 
 --- Returns UI sections displayed at the top of the publish/export dialog.
---- Shows a single "Apple Photos" section with a description of the service.
+--- Shows the service description and optional collection album setting.
 --- @param f table Lightroom view factory
 --- @param propertyTable table Lightroom export property table
 --- @return table Array of dialog section descriptors
@@ -72,9 +78,22 @@ function provider.sectionsForTopOfDialog(f, propertyTable)
     return {
         {
             title = 'Apple Photos',
+            bind_to_object = propertyTable,
             f:row {
                 f:static_text {
                     title = 'Photos will be published to Apple Photos.\n\nPreviously published photos will be replaced and their album memberships restored.',
+                    fill_horizontal = 1,
+                },
+            },
+            f:row {
+                f:checkbox {
+                    title = 'Use published collection names as Apple Photos albums',
+                    value = LrView.bind 'useCollectionAlbum',
+                },
+            },
+            f:row {
+                f:static_text {
+                    title = 'On publish, create or reuse an album with the collection name.\nThe default collection publishes without adding an album.\nRepublish existing photos to add them to the album.',
                     fill_horizontal = 1,
                 },
             },
@@ -120,8 +139,9 @@ end
 --- @param progressScope LrProgressScope Active progress scope for cancellation and status
 --- @param renditionPhotos table Array of {rendition, photo, path, previousIdentifier}
 --- @param catalog LrCatalog The active Lightroom catalog
+--- @param albumName string|nil Optional target album name
 --- @return table Array of old Apple Photos identifiers that were replaced
-local function importPhotoBatch(progressScope, renditionPhotos, catalog)
+local function importPhotoBatch(progressScope, renditionPhotos, catalog, albumName)
     local batchPhotos = {}
     for _, rp in ipairs(renditionPhotos) do
         table.insert(batchPhotos, {
@@ -136,7 +156,7 @@ local function importPhotoBatch(progressScope, renditionPhotos, catalog)
 
     progressScope:setCaption('Importing to Apple Photos...')
     logger:info('Starting batch import of ' .. #batchPhotos .. ' photos')
-    local batchResult = Importer.importPhotos(batchPhotos)
+    local batchResult = Importer.importPhotos(batchPhotos, albumName)
 
     local oldIdentifiers = {}
 
@@ -208,6 +228,19 @@ end
 --- @param functionContext LrFunctionContext Lightroom function context for cleanup
 --- @param exportContext LrExportContext Context providing renditions and progress
 function provider.processRenderedPhotos(functionContext, exportContext)
+    local albumName
+    -- Identify the default collection by Lightroom's flag so renaming it
+    -- does not change its library-only behavior.
+    local collectionInfo = exportContext.publishedCollectionInfo
+    if exportContext.propertyTable.useCollectionAlbum and not (collectionInfo and collectionInfo.isDefaultCollection) then
+        local collection = exportContext.publishedCollection
+        albumName = collection and collection:getName()
+        if not albumName or not albumName:find('%S') then
+            LrErrors.throwUserError('Could not determine the published collection name for the Apple Photos album.')
+            return
+        end
+    end
+
     local nPhotos = exportContext.exportSession:countRenditions()
     local progressScope = exportContext:configureProgress({
         title = string.format('Publishing %d photos to Apple Photos', nPhotos),
@@ -245,7 +278,7 @@ function provider.processRenderedPhotos(functionContext, exportContext)
 
     -- Import into Apple Photos
     local catalog = LrApplication.activeCatalog()
-    local oldIdentifiers = importPhotoBatch(progressScope, renditions, catalog)
+    local oldIdentifiers = importPhotoBatch(progressScope, renditions, catalog, albumName)
     deleteOldVersions(progressScope, oldIdentifiers)
 
     progressScope:done()
